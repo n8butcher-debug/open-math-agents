@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      UPSTREAM: ab51c5bb11d8968e3386dc9f9a9c5bd1309828c7
+      UPSTREAM: 009e047ce169759d48afe90db47e73e2d51f3fdf
       OMA_LINT_MERGED: "1"
       OMA_FC: /mnt/lean-work/fc
       ELAN_HOME: /mnt/lean-work/elan
