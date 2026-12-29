@@ -14,9 +14,13 @@ jobs:
       OMA_FC: /mnt/lean-work/fc
       ELAN_HOME: /mnt/lean-work/elan
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Fetch public proof files at this exact commit
+        run: |
+          set -euo pipefail
+          mkdir -p proofs
+          for id in mse-5094186.R1.H1 mse-5094186.R1.H2 mo-106394.R1.H2 oeis-a026019 opg-erdos-szekeres-conjecture.R3.H2.R2.H1.R1.H1; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/proofs/$id.lean" -o "proofs/$id.lean"
+          done
       - name: Prepare inputs from the pinned public project
         run: |
           set -euo pipefail
@@ -45,7 +49,7 @@ jobs:
           git -C "$OMA_FC" fetch --depth=1 https://github.com/google-deepmind/formal-conjectures.git "$pin"
           git -C "$OMA_FC" checkout -q --detach FETCH_HEAD
       - name: Restore Lean and Mathlib
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         id: deps
         with:
           path: |
@@ -76,7 +80,7 @@ jobs:
           exit "$failed"
       - name: Save dependencies
         if: always() && steps.deps.outputs.cache-hit != 'true' && hashFiles('verdict.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             /mnt/lean-work/elan
