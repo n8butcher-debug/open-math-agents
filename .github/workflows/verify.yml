@@ -1,0 +1,84 @@
+name: Verify Lean contributions
+on:
+  push:
+    branches: [lean-checks-n8-20261229]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UPSTREAM: ab51c5bb11d8968e3386dc9f9a9c5bd1309828c7
+      OMA_LINT_MERGED: "1"
+      OMA_FC: /mnt/lean-work/fc
+      ELAN_HOME: /mnt/lean-work/elan
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare inputs from the pinned public project
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo install -d -o "$USER" /mnt/lean-work
+          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
+          mkdir -p tools data statements reductions
+          fetch() {
+            curl -fsSL --retry 4 "https://raw.githubusercontent.com/lefttosolve2/open-math-agents/$UPSTREAM/$1" -o "$1"
+          }
+          for f in tools/{check.sh,lint.py,landing_recheck.py,oma_stage.lean,oma_guard.lean,oma_audit.lean,prooflen.py} data/{catalog.json,extra.json,extra2.json,extra3.json.gz,twins.json,placeholders.json,cs_lean.json}; do fetch "$f"; done
+          for file in proofs/*.lean; do
+            id=$(basename "$file" .lean)
+            root=${id%%.R[0-9]*}
+            fetch "statements/$root.lean"
+            while [[ "$id" =~ ^(.+\.R[0-9]+)\.H[0-9]+$ ]]; do
+              red=${BASH_REMATCH[1]}
+              fetch "reductions/$red.lean"
+              id=${red%.R*}
+            done
+            sha256sum "$file"
+            python3 -I tools/lint.py "$file" data/catalog.json
+          done
+          git init -q "$OMA_FC"
+          pin=$(jq -r .meta.upstreamCommit data/catalog.json)
+          git -C "$OMA_FC" fetch --depth=1 https://github.com/google-deepmind/formal-conjectures.git "$pin"
+          git -C "$OMA_FC" checkout -q --detach FETCH_HEAD
+      - name: Restore Lean and Mathlib
+        uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: |
+            /mnt/lean-work/elan
+            /mnt/lean-work/fc/.lake
+          key: lean-linux-9097e2f-1
+      - name: Install pinned Lean and Mathlib
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz -o /tmp/elan.tar.gz
+          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  /tmp/elan.tar.gz' | sha256sum -c -
+          tar xzf /tmp/elan.tar.gz -C /tmp
+          /tmp/elan-init -y --default-toolchain none
+          cd "$OMA_FC"
+          lake exe cache get
+          df -h /
+      - name: Verify each proof and audit axioms
+        run: |
+          set -euo pipefail
+          failed=0
+          for f in proofs/*.lean; do
+            echo "Checking $f"
+            bash tools/check.sh "$f" verdict.json || failed=1
+            jq . verdict.json
+            jq -e '.verdict == "accepted"' verdict.json || failed=1
+          done
+          exit "$failed"
+      - name: Save dependencies
+        if: always() && steps.deps.outputs.cache-hit != 'true' && hashFiles('verdict.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /mnt/lean-work/elan
+            /mnt/lean-work/fc/.lake
+          key: lean-linux-9097e2f-1
